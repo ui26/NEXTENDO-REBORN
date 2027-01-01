@@ -17,3 +17,7 @@
 **/*.key
 **/*.log
 **/portable/
+
+!/Start-Nextendo.cmd
+!/Stop-Nextendo.cmd
+!/local/launch.py

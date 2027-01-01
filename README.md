@@ -1,67 +1,111 @@
 # NEXTENDO REBORN
-很明显因为我懒而且iq不高，readme和所有的东西全靠gpt6.3搞，想骂就骂吧LOL
-这是一个以 Windows 本机开发为主的 Nextendo 源码合集。你可以从同一份仓库构建 Ryujinx 客户端，启动本地网站和账号服务，再通过监控面板观察游戏服务。当前已经验证客户端能读取本机配置接口。完整的游戏登录、匹配和跨设备联机仍在调试。
 
-## 从哪里开始
+**在 Windows 上构建 Ryujinx 客户端，运行本地账号服务，并调试游戏联机请求。**
 
-| 想做的事 | 入口 |
-| --- | --- |
-| 启动官网和游戏服务 | [本地脚本](local/) |
-| 修改模拟器、账号登录或 DNS | [Ryujinx Nextendo](Ryujinx-Nextendo-main/) |
-| 修改注册、登录和个人资料页面 | [静态网站](nextendo-site-main/) |
-| 调试账号、好友、会话和 OAuth | [账号服务](nextendo-account-main/) |
-| 调试联机协议和匹配 | [NEX 公共库](nextendo-nex-main/) · [动森服务](animal-crossing-new-horizons-main/) |
-| 查看全部 26 个项目 | [项目结构](PROJECT_STRUCTURE.md) · [架构说明](nextendo-docs-main/ARCHITECTURE.md) |
+仓库汇集了 Nextendo 的 26 个子项目，包含模拟器、网站、账号系统、NEX 协议库和 10 个游戏服务。默认启动方案面向 Windows x64 单机开发，网站、账号 API 和游戏服务都使用本机回环地址。
 
-## 在 Windows 上运行
+[快速开始](#快速开始) · [日常操作](#日常操作) · [服务与端口](#服务与端口) · [故障排查](#故障排查) · [源码索引](PROJECT_STRUCTURE.md)
 
-在 PowerShell 中执行以下命令。建议使用普通用户权限。构建服务端需要 Python 3.12、Go 1.26.4 和 Python 的 cryptography 包。构建模拟器另需 .NET 10 SDK，已测试版本为 10.0.301。首次构建需要联网下载依赖。
+> [!IMPORTANT]
+> **当前验证范围**　已在 Windows 上构建并启动 Ryujinx，确认客户端能从本机读取配置。账号注册接口、游戏服务 TLS 握手和 UDP 探测已分别测试。完整的游戏登录、匹配、跨设备联机仍待验证。
+
+## 快速开始
+
+在 PowerShell 中执行以下命令。建议以普通用户身份运行。首次构建需要联网下载依赖。
+
+| 工具 | 已测试版本 | 用途 |
+| --- | --- | --- |
+| Git | Windows 版 | 获取源码 |
+| Python | 3.12 | 本地启动器及证书生成 |
+| Go | 1.26.4 | 编译后端与游戏服务 |
+| .NET SDK | 10.0.301 | 仅构建 Ryujinx 时需要，版本见 [global.json](Ryujinx-Nextendo-main/global.json) |
+
+### 1. 获取源码并启动服务
 
 ~~~powershell
 git clone https://github.com/ui26/NEXTENDO-REBORN.git
 cd NEXTENDO-REBORN
 python -m pip install cryptography
 python local/build.py
-python local/start.py
+.\Start-Nextendo.cmd --services-only
 ~~~
 
-构建脚本会在 local 目录生成 Go 项目的工作副本，将游戏服务指向仓库中的 nextendo-nex，并为本地监听调整地址。启动脚本会生成本机专用密钥和自签名证书。请保留这些文件，不要公开或提交它们。
+构建脚本将 Go 项目复制到 local 目录，调整监听地址，并让游戏服务使用仓库中的 NEX 库。首次启动会在本机生成密钥和自签名证书。
 
-| 服务 | 本地地址 | 用途 |
+### 2. 验证服务并创建账号
+
+~~~powershell
+Invoke-RestMethod http://127.0.0.1:18080/api/health
+Invoke-RestMethod http://127.0.0.1:18090/healthz
+~~~
+
+账号接口应返回 **ok = True**，监控面板应返回 **ok**。打开[本地注册页](http://127.0.0.1:18080/register)创建账号，再访问[监控面板](http://127.0.0.1:18090/)查看已接入的游戏服务。
+
+### 3. 构建并启动 Ryujinx（可选）
+
+只开发网站或后端时可以跳过此步。以下命令从仓库根目录执行。
+
+~~~powershell
+.\Ryujinx-Nextendo-main\build-local.ps1
+.\Ryujinx-local\Ryujinx.exe
+~~~
+
+本地版将网站、账号 API 和 OAuth 指向同一地址 http://127.0.0.1:18080，并使用独立的本地登录凭据。用刚创建的账号登录即可。启动日志中应出现以下记录。
+
+~~~text
+Local Nextendo endpoint: http://127.0.0.1:18080
+~~~
+
+发布目录包含 .NET 运行时及原生依赖。移动程序时请保留整个 Ryujinx-local 目录。
+
+## 日常操作
+
+| 操作 | 在仓库根目录执行 | 行为 |
 | --- | --- | --- |
-| 官网 | [127.0.0.1:18080](http://127.0.0.1:18080/) | 注册本地账号。回环地址下不加载 Turnstile |
-| 健康检查 | [API](http://127.0.0.1:18080/api/health) | 正常时返回 {"ok":true} |
-| 监控面板 | [127.0.0.1:18090](http://127.0.0.1:18090/) | 查看已接入面板的游戏服务 |
-| SNI 路由 | TCP 443 | 按域名转发到游戏认证服务 |
-| 游戏服务 | TCP 18440–18449、60003–60012 | 认证与游戏会话 |
-| NAT 检测 | UDP 10025、10125 | 本机由路易吉洋馆 3 进程提供 |
+| 启动完整环境 | `.\Start-Nextendo.cmd` | 启动服务，检查端口和健康接口，打开网站及已构建的 Ryujinx |
+| 只启动后端 | `.\Start-Nextendo.cmd --services-only` | 保持浏览器和模拟器关闭 |
+| 查看构建产物 | `.\Start-Nextendo.cmd --check` | 显示服务程序数量及模拟器是否存在，不启动进程 |
+| 停止后台服务 | `.\Stop-Nextendo.cmd` | 按进程编号和可执行文件路径停止服务，模拟器需另行退出 |
 
-启动前请检查端口占用。脚本会跳过部分已占用的端口。遇到连接问题时，先查 local/sni-router/run.log 和对应游戏目录的 run.log。停止本地服务请在仓库根目录执行以下命令。
+修改 Go 源码后，先停服，再运行 `python local/build.py` 并重新启动。请在根目录对应的 `*-main` 源码目录中修改，local 下的工作副本会在构建时更新。
 
-~~~powershell
-./local/stop.ps1
-~~~
+## 服务与端口
 
-## 构建本地版 Ryujinx
+| 组件 | 本地端口 | 职责 |
+| --- | --- | --- |
+| [网站](nextendo-site-main/) 与 [账号服务](nextendo-account-main/) | TCP 18080 | 静态页面、账号、OAuth、好友与会话 |
+| [监控面板](nextendo-dashboard-main/) | TCP 18090 | 汇总已接入服务的状态 |
+| 游戏统计接口 | TCP 18100–18109 | 各游戏的独立统计数据 |
+| [SNI 路由](sni-router-main/) | TCP 443 | 根据 TLS 主机名选择认证服务 |
+| 游戏认证与会话 | TCP 18440–18449、60003–60012 | 各游戏分别监听认证端口和会话端口 |
+| NAT 探测 | UDP 10025、10125 | 默认由路易吉洋馆 3 进程提供，避免重复绑定 |
+| [超级马里奥制造 2](super-mario-maker-2-main/) | TCP 60078 | 关卡存储接口 |
 
-~~~powershell
-./Ryujinx-Nextendo-main/build-local.ps1
-./Ryujinx-local/Ryujinx.exe
-~~~
+以[集合啦！动物森友会](animal-crossing-new-horizons-main/)为例，客户端先连接 443，路由将对应的认证请求转发到 18443。认证成功后，客户端再连接 60006。排查时可沿这条路径逐段检查。
 
-本地版将网站、账号 API 和 OAuth 指向 http://127.0.0.1:18080，游戏和 NAT 地址默认使用 127.0.0.1。登录凭据和服务器设置使用独立文件。首次启动请使用本地账号登录。管理员权限启动会记录警告并继续运行。发布目录包含运行时，请保留整个目录。
+**默认启动范围**　[设备认证](nx-dauth-main/)、[云存档](nx-scsi-main/)和 [BAAS 公钥服务](baas-jwks-main/)需要单独配置。当前 SNI 路由将未识别的域名默认转发到动森认证端口，其他协议的请求可能因此失败。
 
-## 游戏服务和配套项目
+## 故障排查
 
-仓库包含集合啦！动物森友会、马里奥赛车 8 豪华版、喷射战士 2、任天堂明星大乱斗、Minecraft、ARMS、路易吉洋馆 3、马里奥激战前锋、马里奥网球和超级马里奥制造 2 的服务源码。各目录的 main.go 是排查入口。服务启动成功不代表游戏所有功能可用。
+| 现象 | 优先检查 |
+| --- | --- |
+| 启动器提示端口不可用 | 查看对应服务的 `local/<服务名>/run.log`。用 `Get-NetTCPConnection -LocalPort 443` 检查端口归属 |
+| 注册或登录仍跳转到原站 | 确认运行的是 Ryujinx-local 目录中的程序，并核对启动日志中的地址。先退出已运行的其他 Ryujinx 实例 |
+| 官网正常，游戏认证失败 | 先查 `local/sni-router/run.log` 中的域名和转发目标，再查游戏服务日志。另行核对证书信任与账号绑定 |
+| 监控面板没有显示全部游戏 | 默认面板只接入部分统计接口，完整的服务顺序和端口分配见 [start.py](local/start.py) |
+| 修改服务端代码后没有生效 | 停服并重新构建，检查 [build.py](local/build.py) 是否成功生成对应的 server.exe |
 
-- 设备认证、云存档和公钥服务分别见 [nx-dauth](nx-dauth-main/)、[nx-scsi](nx-scsi-main/) 和 [baas-jwks](baas-jwks-main/)。本地脚本未启动这三项。部分认证域名可能落入动森默认路由，仍需适配。
-- [Citron](citron-nextendo-main/) 的原始源码包缺少 23 个子模块内容。另附 [构建脚本](citron-nextendo-ci-main/) 和 [Prelude 主机端工具](Prelude-Nro-main/)。
-- ACNHRecomp 只有本地启动辅助脚本，客户端需自行提供。可通过 ACNH_RECOMP_DIR 指定其安装目录。
-- 单机回环环境无法验证跨网络 NAT 穿透。多机部署前请阅读[部署说明](nextendo-docs-main/DEPLOYMENT.md)，另行配置地址、证书与访问控制。
+## 开发与部署
 
-## 源码与许可
+- **模拟器**　[Ryujinx](Ryujinx-Nextendo-main/) 为当前验证过的客户端。[Citron](citron-nextendo-main/) 原始快照缺少 23 个子模块内容，构建前需补齐依赖。
+- **联机服务**　从 [NEX 公共库](nextendo-nex-main/) 和[项目结构](PROJECT_STRUCTURE.md)查找协议实现与游戏入口。ACNHRecomp 仅提供[启动辅助脚本](local/ACNHRecomp-Local.cmd)，需自行提供客户端并设置 `ACNH_RECOMP_DIR`。
+- **多机部署**　参阅[架构说明](nextendo-docs-main/ARCHITECTURE.md)和[部署指南](nextendo-docs-main/DEPLOYMENT.md)。单机回环测试无法验证真实网络中的 NAT 穿透。
 
-各子项目保留各自的许可证和署名。使用、修改或再分发前，请查看对应目录的 LICENSE 或 LICENSE.md。部分组件采用 PolyForm Shield 许可，详见[网站许可](nextendo-site-main/LICENSE.md)。
+> [!WARNING]
+> 本机注册和登录页在回环地址下跳过 Turnstile。请勿直接将开发服务暴露到公网。切换部署环境前请重新配置域名、证书、访问控制和密钥。不要提交 local 目录中的私钥、账号数据、令牌或日志。
 
-仓库不包含游戏、主机固件、个人密钥、账号数据或玩家存档。SDK、运行日志、重复下载包和本机构建输出也不纳入版本控制。
+## 来源与许可
+
+各子项目保留原有署名和许可条款。修改、使用或再分发前，请查阅对应目录中的许可证。部分组件采用 PolyForm Shield，详见[网站许可](nextendo-site-main/LICENSE.md)。
+
+本仓库的源码整理、部分本地适配和中文文档使用了 AI 辅助。游戏、系统固件与个人密钥需由使用者自行准备。
