@@ -155,6 +155,32 @@ func natPortForIP(ip string) (int, bool) {
 // what the previous behaviour handed out.
 func natBridgeStations(urls []*StationURL, publicFirst bool) ([]*StationURL, bridgeStatus) {
 	local, public := selectStations(urls)
+	// Both clients share a loopback address in local ACNH. An IP-keyed
+	// NAT observation may belong to the visitor, so use the host's ReplaceURL.
+	loopback := false
+	if publicFirst && os.Getenv("NEXTENDO_LOCAL_RECOMP") == "1" && os.Getenv("NEXTENDO_HOST") == "127.0.0.1" {
+		var host, registered *StationURL
+		for _, u := range urls {
+			if uint8(u.GetInt("type"))&StationURLFlagPublic != 0 {
+				if u.Get("address") == "127.0.0.1" {
+					registered = u
+				}
+			} else if u.GetInt("CID") != 0 && u.Get("address") != "" {
+				host = u
+			}
+		}
+		if registered != nil {
+			if host == nil || host.GetInt("RVCID") == 0 {
+				return urls, bridgeNoRVCID
+			}
+			port := host.GetInt("port")
+			if port < 1024 || port > 65535 || host.Get("PID") == "" || host.Get("PID") != registered.Get("PID") || host.Get("RVCID") != registered.Get("RVCID") {
+				return urls, bridgeNoStations
+			}
+			local, public, loopback = host, registered, true
+		}
+	}
+
 	if local == nil || public == nil {
 		// Both candidates are required. A host reporting only one usually means its
 		// "local" address did not look private to us — a VPN adapter (Radmin/Hamachi
@@ -167,13 +193,19 @@ func natBridgeStations(urls []*StationURL, publicFirst bool) ([]*StationURL, bri
 
 	publicAddr := public.Get("address")
 	privateAddr := local.Get("address")
-	if publicAddr == "" || privateAddr == "" || publicAddr == privateAddr {
+	if publicAddr == "" || privateAddr == "" || (publicAddr == privateAddr && !loopback) {
 		natBridgeSkip("public and private address are the same or empty", urls)
 
 		return urls, bridgeNoStations
 	}
 
-	udpPort, ok := natPortForIP(publicAddr)
+	var udpPort int
+	var ok bool
+	if loopback {
+		udpPort, ok = local.GetInt("port"), true
+	} else {
+		udpPort, ok = natPortForIP(publicAddr)
+	}
 	if !ok {
 		// The nncs responder never saw this host. Either it has not probed yet, or its
 		// probe went to the OTHER responder — the one on the other machine, whose file
@@ -206,6 +238,15 @@ func natBridgeStations(urls []*StationURL, publicFirst bool) ([]*StationURL, bri
 	lan.Remove("Pa")
 
 	pub := public.Copy()
+	if loopback {
+		if addr := localACNHAddress(); addr != "" {
+			publicAddr = addr
+			pub.Set("address", addr)
+			// Keep the registration fields on the public station. Only the
+			// LAN station carries the host's ReplaceURL connection ID.
+			pub.Remove("CID")
+		}
+	}
 	pub.SetInt("port", udpPort)
 	pub.SetInt("type", int(StationURLFlagBehindNAT|StationURLFlagPublic|stationURLFlagSwitch))
 	// Pa mirrors the proven server. MK8/S2 send Pa=<private> (the default); ACNH's Pia

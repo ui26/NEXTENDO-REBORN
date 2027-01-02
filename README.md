@@ -114,3 +114,13 @@ Local Nextendo endpoint: http://127.0.0.1:18080
 各子项目保留原有署名和许可条款。修改、使用或再分发前，请查阅对应目录中的许可证。部分组件采用 PolyForm Shield，详见[网站许可](nextendo-site-main/LICENSE.md)。
 
 本仓库的源码整理、部分本地适配和中文文档使用了 AI 辅助。游戏、系统固件与个人密钥需由使用者自行准备。
+
+## ACNH 本地联机测试记录
+
+本机测试使用《集合啦！动物森友会》3.0.3。账号登录、开岛、密码搜岛和 UDP 打洞均有成功记录。**跨客户端和双 Ryujinx 测试仍出现 2618-0502，尚未验证成功登岛。**
+
+- 使用仓库的本地构建流程更新服务端，确保动森服务引用同一份 nextendo-nex 源码。更新前请先关岛并备份存档。
+- ACNH-Recomp 启动器目录可通过环境变量 `ACNH_RECOMP_DIR` 指定。安装 Python 的 `cryptography` 包并启动本地服务后，运行 `local\ACNHRecomp-Local.cmd --check` 检查 TLS、公钥、账号服务和启动器路径。
+- 同机测试可在 `local/acnh-peer.local` 中填写本机实际网卡的私有 IPv4 地址。该文件仅供本机使用，修改后需重启动森后端。
+- Ryujinx 诊断选项默认关闭。按进程设置 `NEXTENDO_UDP_TRACE=1` 可记录 UDP 端口和包长，`NEXTENDO_ACNH_POLL_TEST=1` 可试用短轮询调整。仅在独立测试实例中使用这些选项。
+- 双实例请分别指定独立的 `--root-data-dir` 目录，使用不同的联机账号。不要同时打开同一份存档。

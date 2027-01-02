@@ -152,9 +152,19 @@ func saveOAuthClientsLocked() {
 
 // emulatorClientID : client OAuth first-party de l'émulateur officiel. Client PUBLIC
 // (pas de secret → PKCE + redirect loopback obligatoires, RFC 8252 pour app native).
+// Only enabled by the local launcher. ACNHRecomp uses OAuth access tokens.
+const recompClientID = "nxc_t63scKVq2hF1"
+
+func recompEnabled() bool {
+	return os.Getenv("NEXTENDO_LOCAL_RECOMP") == "1"
+}
+
 const emulatorClientID = "nextendo-emulator"
 
 func getOAuthClient(id string) (*oauthClient, bool) {
+	if id == recompClientID && recompEnabled() {
+		return &oauthClient{ID: id, Name: "ACNHRecomp (local)", Scopes: []string{"identity", "friends", "presence", "game.matchmaking"}}, true
+	}
 	if id == emulatorClientID {
 		// Built-in : jamais dans le fichier de clients. SecretHash vide = client public ;
 		// le redirect loopback est validé à part (isLoopbackRedirect).
@@ -292,7 +302,7 @@ func validateAuthorizeReq(q url.Values) (*oauthClient, []string, string, string)
 		return nil, nil, "", "Application inconnue (client_id invalide)."
 	}
 	redirectURI := q.Get("redirect_uri")
-	if client.ID == emulatorClientID {
+	if client.ID == emulatorClientID || (client.ID == recompClientID && recompEnabled()) {
 		if !isLoopbackRedirect(redirectURI) {
 			return nil, nil, "", "redirect_uri doit être loopback (127.0.0.1) pour l'émulateur."
 		}
@@ -306,7 +316,21 @@ func validateAuthorizeReq(q url.Values) (*oauthClient, []string, string, string)
 	if len(scopes) == 0 {
 		scopes = []string{"identity"}
 	}
-	if !scopesAllowed(scopes, client.Scopes) {
+	if client.ID == recompClientID && recompEnabled() {
+		u, _ := url.Parse(redirectURI)
+		if u.User != nil || u.Port() == "" || u.Path != "/callback" || u.Fragment != "" || q.Get("code_challenge_method") != "S256" {
+			return nil, nil, "", "ACNHRecomp requires a loopback callback and PKCE S256."
+		}
+		challenge, err := base64.RawURLEncoding.DecodeString(q.Get("code_challenge"))
+		if err != nil || len(challenge) != sha256.Size {
+			return nil, nil, "", "Invalid PKCE challenge."
+		}
+		for _, scope := range scopes {
+			if !oauthContains(client.Scopes, scope) {
+				return nil, nil, "", "Invalid ACNHRecomp scope."
+			}
+		}
+	} else if !scopesAllowed(scopes, client.Scopes) {
 		return nil, nil, "", "Scope demandé non autorisé pour cette application."
 	}
 	return client, scopes, redirectURI, ""
@@ -424,6 +448,16 @@ func (s *server) oauthToken(w http.ResponseWriter, r *http.Request) {
 			"nex_token":  signNexToken(acct.PID, acct.Username),
 			"account":    acct.Public(),
 		})
+		return
+	}
+	if clientID == recompClientID && recompEnabled() && oauthContains(d.scopes, "game.matchmaking") && oauthContains(d.scopes, "identity") {
+		acct, err := s.store.ByPID(d.pid)
+		if err != nil {
+			oauthTokenErr(w, "invalid_grant")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, map[string]any{"access_token": signOAuthToken(d.pid, clientID, d.scopes, time.Hour), "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(d.scopes, " "), "nex_token": signNexToken(acct.PID, acct.Username)})
 		return
 	}
 	tok := signOAuthToken(d.pid, clientID, d.scopes, time.Hour)

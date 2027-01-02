@@ -104,8 +104,15 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy
             }
         }
 
-        private void EnsureNetworkInterfaceBound()
+        private void EnsureNetworkInterfaceBound(EndPoint destination = null)
         {
+            // Windows rejects a physical source address for a loopback destination.
+            // Let the OS choose the matching loopback source for local services.
+            if (destination is IPEndPoint ip && IPAddress.IsLoopback(ip.Address))
+            {
+                return;
+            }
+
             if (_lanInterfaceId != "0" && !BaseSocket.IsBound)
             {
                 (_, UnicastIPAddressInformation ipInfo) = NetworkHelpers.GetLocalInterface(_lanInterfaceId);
@@ -134,7 +141,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy
 
         public void Connect(EndPoint remoteEP)
         {
-            EnsureNetworkInterfaceBound();
+            EnsureNetworkInterfaceBound(remoteEP);
 
             BaseSocket.Connect(remoteEP);
         }
@@ -229,7 +236,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy
 
         public int SendTo(ReadOnlySpan<byte> buffer, SocketFlags flags, EndPoint remoteEP)
         {
-            EnsureNetworkInterfaceBound();
+            EnsureNetworkInterfaceBound(remoteEP);
 
             return BaseSocket.SendTo(buffer, flags, remoteEP);
         }

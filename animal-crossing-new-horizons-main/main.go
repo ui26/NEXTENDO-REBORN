@@ -94,6 +94,10 @@ func main() {
 	authEndpoint.Register(nex.ProtocolTicketGranting, authCfg.Handler())
 	authEndpoint.OnRMC = logRMC("Auth")
 	authServer := nex.NewServer(authEndpoint)
+	if os.Getenv("NEXTENDO_LOCAL_RECOMP") == "1" {
+		api := &islandAPI{sessions: map[string]islandSession{}, identify: islandPID}
+		authServer.CustomHTTPHandler = api.serve
+	}
 
 	// --- Serveur sécurisé (:60007) ---
 	// Version mineure PRUDP. La pile the previous stack que remplace ce serveur RENVOYAIT simplement au

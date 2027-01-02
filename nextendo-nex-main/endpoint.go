@@ -225,8 +225,11 @@ type Connection struct {
 	// receive goroutine (Register, ReplaceURL) and read by OTHER connections' goroutines
 	// — a joiner asking GetSessionURLs reads the host's. Without this the two race, and
 	// the natbridge's wait for the host's ReplaceURL would read it in a tight loop.
-	stationMu   sync.RWMutex
-	stationURLs []*StationURL
+	stationMu       sync.RWMutex
+	stationURLs     []*StationURL
+	localRoomActive bool
+	localRoomPort   int
+	localRoomProbe  *StationURL
 
 	// natMapV / natFilterV cache the player's NAT behaviour from ReportNATProperties
 	// (protocol 0x03 / method 5). Written by THIS connection's own receive goroutine and

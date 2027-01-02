@@ -16,6 +16,30 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
 
         public AddressFamily AddressFamily => Socket.AddressFamily;
 
+        internal static readonly bool TraceEnabled = Environment.GetEnvironmentVariable("NEXTENDO_UDP_TRACE") == "1";
+        private int _udpEvents;
+
+        private void TraceUdp(string operation, IPEndPoint peer = null, int bytes = -1)
+        {
+            if (!TraceEnabled || SocketType != SocketType.Dgram)
+            {
+                return;
+            }
+
+            try
+            {
+                int count = System.Threading.Interlocked.Increment(ref _udpEvents);
+                if (bytes < 0 || count <= 96 || count % 128 == 0)
+                {
+                    Logger.Info?.Print(LogClass.ServiceBsd, $"[UDP] id={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Socket)} {operation} local={LocalEndPoint?.Port} peer={peer?.Port} bytes={bytes} n={count}");
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                // A concurrent close must not change the result of the operation.
+            }
+        }
+
         public SocketType SocketType => Socket.SocketType;
 
         public ProtocolType ProtocolType => Socket.ProtocolType;
@@ -141,6 +165,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             {
                 Socket.Dispose();
                 Socket = parked;
+                TraceUdp("adopt");
 
                 return LinuxError.SUCCESS;
             }
@@ -148,6 +173,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             try
             {
                 Socket.Bind(localEndPoint);
+                TraceUdp("bind");
 
                 return LinuxError.SUCCESS;
             }
@@ -290,6 +316,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
 
         public void Dispose()
         {
+            TraceUdp("dispose");
             Logger.Info?.Print(LogClass.ServiceBsd, "Socket closed");
 
             // [Nextendo] Hand a udp socket to the keeper instead of closing it: Pia reopens the
@@ -298,6 +325,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             // longer exists. The keeper owns it from here (and closes it if nobody reclaims it).
             if (NextendoUdpPortKeeper.TryPark(Socket))
             {
+                // Ownership transferred to keeper.
                 // Drop our reference: the keeper owns it now, and may well hand it to another
                 // ManagedSocket. Two live objects sharing one socket is exactly the kind of bug
                 // that would be blamed on the fix rather than on the aliasing.
@@ -378,6 +406,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                 }
 
                 receiveSize = Socket.Receive(buffer, ConvertBsdSocketFlags(flags));
+                TraceUdp("recv", null, receiveSize);
 
                 result = LinuxError.SUCCESS;
             }
@@ -435,6 +464,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                 receiveSize = Socket.ReceiveFrom(buffer[..size], ConvertBsdSocketFlags(flags), ref temp);
 
                 remoteEndPoint = (IPEndPoint)temp;
+                TraceUdp("recvfrom", remoteEndPoint, receiveSize);
                 result = LinuxError.SUCCESS;
             }
             catch (SocketException exception)
@@ -528,6 +558,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             try
             {
                 sendSize = Socket.SendTo(buffer[..size], ConvertBsdSocketFlags(flags), remoteEndPoint);
+                TraceUdp("sendto", remoteEndPoint, sendSize);
 
                 return LinuxError.SUCCESS;
             }

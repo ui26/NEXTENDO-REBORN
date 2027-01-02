@@ -88,7 +88,12 @@ func handle(c net.Conn, mk8, ssbu, arms, acnh, dauth, def string) {
 	if _, err := up.Write(hello); err != nil { // replay the buffered ClientHello
 		return
 	}
-	go func() { _, _ = io.Copy(up, c) }()
+	go func() {
+		_, _ = io.Copy(up, c)
+		if tcp, ok := up.(*net.TCPConn); ok {
+			_ = tcp.CloseWrite()
+		}
+	}()
 	_, _ = io.Copy(c, up)
 }
 

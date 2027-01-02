@@ -199,7 +199,9 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
                 return (null, null);
             }
 
-            string chosenInterface = context.Device.Configuration.MultiplayerLanInterfaceId;
+            // Override only the advertised interface. Local auth still needs loopback.
+            string chosenInterface = Environment.GetEnvironmentVariable("NEXTENDO_ACNH_NIFM_ID")
+                ?? context.Device.Configuration.MultiplayerLanInterfaceId;
 
             if (_targetPropertiesCache == null || _targetAddressInfoCache == null || _cacheChosenInterface != chosenInterface)
             {

@@ -22,6 +22,8 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             ManagedSocketPollManager.Instance
         ];
 
+        private static readonly bool _deferShortPolls = Environment.GetEnvironmentVariable("NEXTENDO_ACNH_POLL_TEST") == "1";
+        private int _pollSamples;
         private BsdContext _context;
         private readonly bool _isPrivileged;
 
@@ -30,7 +32,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             _isPrivileged = isPrivileged;
         }
 
-        private ResultCode WriteBsdResult(ServiceCtx context, int result, LinuxError errorCode = LinuxError.SUCCESS)
+        private ResultCode WriteBsdResult(ServiceCtx context, int result, LinuxError errorCode = LinuxError.SUCCESS, [CallerMemberName] string operation = "")
         {
             if (errorCode != LinuxError.SUCCESS)
             {
@@ -43,7 +45,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
                 if (errorCode != LinuxError.EWOULDBLOCK && !discardedDeferredRecheck)
                 {
-                    Logger.Warning?.Print(LogClass.ServiceBsd, $"Operation failed with error {errorCode}.");
+                    Logger.Warning?.Print(LogClass.ServiceBsd, $"{operation} failed with error {errorCode}.");
                 }
 
                 result = -1;
@@ -421,7 +423,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
             if (deadFds != null)
             {
-                if (!hasEventFdEarly)
+                if (!hasEventFdEarly && !(_deferShortPolls && context.PollForceNonBlocking && timeout is > 0 and <= 100))
                 {
                     // Titres NEX (Splatoon 2 / MK8 / SSBU) : garder l'EBADF global d'origine. Leurs boucles
                     // de sondage sont construites autour et le POLLNVAL par descripteur les avait deja
@@ -507,7 +509,16 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                     return error is not LinuxError.SUCCESS and not LinuxError.ETIMEDOUT;
                 }
 
-                if (diagHasEventFd)
+                // Opt-in A/B test: avoid holding the shared BSD thread during short waits.
+                // Keep rechecks on the snapshot path even if a descriptor was closed.
+                bool shortWait = _deferShortPolls && timeout is > 0 and <= 100 && !diagHasEventFd;
+                if (shortWait && !context.PollForceNonBlocking && _pollSamples < 12)
+                {
+                    _pollSamples++;
+                    Logger.Info?.Print(LogClass.ServiceBsd, $"[ACNH poll] timeout={timeout} count={fdsCount}");
+                }
+
+                if (diagHasEventFd || shortWait)
                 {
                     // [Nextendo] Deferred Bsd Poll — ONLY when an eventfd is polled alongside
                     // its sockets. Do exactly ONE non-blocking pass; never block the
@@ -578,7 +589,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                         }
                     }
 
-                    if (updateCount == 0 && timeout != 0 && !context.PollForceNonBlocking)
+                    if (!hadUnexpected && updateCount == 0 && timeout != 0 && !context.PollForceNonBlocking)
                     {
                         context.PollDeferRequested = true;
                         context.PollDeadlineMs = (timeout == -1)

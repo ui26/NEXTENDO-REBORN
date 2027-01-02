@@ -21,3 +21,9 @@
 !/Start-Nextendo.cmd
 !/Stop-Nextendo.cmd
 !/local/launch.py
+!/local/recomp_pin.py
+
+/citron-nextendo-main/dependencies.local.json
+/citron-nextendo-main/src/android/.kotlin/
+/citron-nextendo-main/src/android/app/src/mainlineDebug/jniLibs/
+/Ryujinx-Nextendo-main/src/Ryujinx.HLE.Generators/Generated/

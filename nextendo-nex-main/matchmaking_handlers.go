@@ -621,6 +621,9 @@ func (m *Matchmaking) createSession(conn *Connection, req *RMCMessage) *RMCMessa
 
 	m.mu.Lock()
 	g := m.createGathering(conn, &param.Session)
+	if m.PublicStationFirst {
+		conn.beginLocalRoom()
+	}
 	result := *g.session
 	gid := g.session.ID
 	parts := append([]uint64(nil), g.participants...)
@@ -878,6 +881,11 @@ func (m *Matchmaking) getSessionURLs(conn *Connection, req *RMCMessage) *RMCMess
 	// the latter is unreachable for Pia's hole-punch, so the joiner's probe never lands
 	// and the console stalls at MatchMakingExt m=1.
 	urls, status := natBridgeStations(host.Stations(), m.PublicStationFirst)
+	if status == bridgeNoRVCID && m.PublicStationFirst {
+		if fallback := host.localRoomURLs(); fallback != nil {
+			return sessionURLsResponse(conn, req, fallback)
+		}
+	}
 	if status != bridgeNoRVCID {
 		// Either it worked, or nothing a moment brings will change it.
 		return sessionURLsResponse(conn, req, urls)
@@ -1011,6 +1019,15 @@ func (m *Matchmaking) updateSessionPart(conn *Connection, req *RMCMessage) *RMCM
 		in := NewStreamIn(req.Body, conn.Settings)
 		in.Extract(&p)
 		if in.Err() == nil {
+			if m.PublicStationFirst && p.OpenParticipation {
+				m.mu.Lock()
+				g := m.gatherings[p.GID]
+				solo := g != nil && g.hostConnID == conn.ID && len(g.participants) == 1
+				m.mu.Unlock()
+				if solo {
+					conn.snapshotRoomPort(false)
+				}
+			}
 			if m.applySessionPart(&p) {
 				fmt.Printf("[MM] session gid=%d mise a jour (code=%q open=%t) par pid=%d\n", p.GID, p.Codeword, p.OpenParticipation, conn.PID)
 			} else {

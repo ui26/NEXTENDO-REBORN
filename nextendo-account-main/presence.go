@@ -89,6 +89,9 @@ func getPresence(pid uint64) (presenceEntry, bool) {
 func (s *server) presence(w http.ResponseWriter, r *http.Request) {
 	acct, ok := s.accountFromBearer(r)
 	if !ok {
+		acct, ok = s.recompAccount(r, "presence")
+	}
+	if !ok {
 		writeErr(w, http.StatusUnauthorized, "Session invalide ou expirée.")
 		return
 	}

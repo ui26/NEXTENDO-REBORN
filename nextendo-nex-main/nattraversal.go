@@ -134,7 +134,13 @@ func pushInitiateProbe(conn *Connection, req *RMCMessage) {
 
 	// The InitiateProbe request body is a single station URL (the caller's).
 	probe := NewStreamOut(s)
-	probe.StationURL(ParseStationURL(stationToProbe))
+	station := ParseStationURL(stationToProbe)
+	if addr := localACNHAddress(); addr != "" {
+		normalizeLocalProbe(station, addr)
+		conn.rememberHostProbe(station, addr)
+		stationToProbe = station.String()
+	}
+	probe.StationURL(station)
 	probeBody := probe.Bytes()
 
 	for _, raw := range targetList {
@@ -211,5 +217,36 @@ func noteNATProperties(conn *Connection, req *RMCMessage) {
 	conn.SetNATProps(natMap, natFilter)
 	if conn.Endpoint.OnNATProperties != nil {
 		conn.Endpoint.OnNATProperties(conn.PID, natMap, natFilter, rtt)
+	}
+}
+
+// Only advertise an assigned private IPv4 address in the local ACNH build.
+func localACNHAddress() string {
+	if os.Getenv("NEXTENDO_LOCAL_RECOMP") != "1" || os.Getenv("NEXTENDO_HOST") != "127.0.0.1" {
+		return ""
+	}
+	ip := net.ParseIP(os.Getenv("ACNH_LOCAL_PEER_IP"))
+	if ip.To4() == nil || !ip.IsPrivate() {
+		return ""
+	}
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	for _, a := range addresses {
+		if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
+func normalizeLocalProbe(u *StationURL, addr string) {
+	old := u.Get("address")
+	if old == "" || old == "0.0.0.0" || net.ParseIP(old).IsLoopback() {
+		u.Set("address", addr)
+		if u.Get("Pa") != "" {
+			u.Set("Pa", addr)
+		}
 	}
 }

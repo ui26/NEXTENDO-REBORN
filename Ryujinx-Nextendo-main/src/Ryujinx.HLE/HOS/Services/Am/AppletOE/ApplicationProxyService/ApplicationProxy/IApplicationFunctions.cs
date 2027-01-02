@@ -353,6 +353,16 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService.Applicati
         // GetPseudoDeviceId() -> nn::util::Uuid
         public ResultCode GetPseudoDeviceId(ServiceCtx context)
         {
+            // Local split-instance test: preserve the historical value for other titles and profiles.
+            string localId = Environment.GetEnvironmentVariable("ACNH_LOCAL_INSTANCE_UUID");
+            if (Guid.TryParseExact(localId, "N", out Guid id) && id != Guid.Empty &&
+                context.Device.Processes.GetProcess(_pid).ProgramId == 0x01006F8002326000UL)
+            {
+                context.ResponseData.Write(id.ToByteArray());
+                Logger.Info?.Print(LogClass.ServiceAm, "[ACNH] Using isolated instance UUID");
+                return ResultCode.Success;
+            }
+
             // [Nextendo] Real HW returns a NON-ZERO per-title pseudo device id (derived from
             // a console seed + the NACP SeedForPseudoDeviceId). Splatoon 2's account/NSA online bring-up
             // appears to reject an all-zero (unprovisioned) id (lobby_error_event error_from:3). MK8 calls

@@ -203,6 +203,15 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Sfdnsres.Proxy
                 if (FileSystemName.MatchesSimpleExpression(pattern, host))
                 {
                     address = Substituer(pattern, addr);
+                    // Local NNCS probes require distinct endpoints. Keep all other routes intact.
+                    if (pattern.StartsWith("nncs2-", StringComparison.OrdinalIgnoreCase) &&
+                        address.Equals(IPAddress.Loopback) &&
+                        Environment.GetEnvironmentVariable("NEXTENDO_SERVER_IP") == "127.0.0.1" &&
+                        !NextendoServerOverride.IsActive)
+                    {
+                        address = IPAddress.Parse("127.0.0.2");
+                    }
+
 
                     return true;
                 }

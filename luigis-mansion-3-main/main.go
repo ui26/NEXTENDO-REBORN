@@ -222,9 +222,16 @@ func renderNATTypesLocked() string {
 }
 
 func serveNNCS(port int) {
-	serverIP := ipToU32(net.ParseIP(nncsReportedIP))
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: port})
-	if err != nil {
+    if os.Getenv("NEXTENDO_LOCAL_RECOMP") == "1" && nncsReportedIP == "127.0.0.1" {
+        go serveProbeAt(port, net.IPv4(127,0,0,2), net.IPv4(127,0,0,2))
+    }
+    serveProbeAt(port, net.IPv4zero, net.ParseIP(nncsReportedIP))
+}
+
+func serveProbeAt(port int, bindIP, reportedIP net.IP) {
+    serverIP := ipToU32(reportedIP)
+    conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: bindIP, Port: port})
+    if err != nil {
 		fmt.Printf("[NNCS] bind UDP :%d failed: %v\n", port, err)
 		return
 	}
